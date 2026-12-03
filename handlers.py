@@ -1,8 +1,17 @@
 # -*- coding: utf-8 -*-
 """Обработчики команд бота."""
 
+from specials import (
+    MAX_STAFF_BUTTONS,
+    activate_superuser,
+    cyrillic_count,
+    find_staff,
+    resolve_staff_name,
+    set_superuser_recipient,
+    superuser_names,
+)
 from storage import is_registered, user_names
-from vk_utils import require_registration, send, send_inline, waybill_keyboard
+from vk_utils import require_registration, send, send_inline, staff_keyboard, waybill_keyboard
 
 try:
     from ontheway_cargos import ontheway_cargos_for_name
@@ -47,7 +56,9 @@ def _process_cargos(vk, user_id, peer_id, cmd_name, fetch_func, empty_prefix, em
 
 def ontheway_handling(vk, user_id, peer_id, text):
     _process_cargos(
-        vk, user_id, peer_id,
+        vk,
+        user_id,
+        peer_id,
         cmd_name="ontheway",
         fetch_func=ontheway_cargos_for_name if CARGOS_AVAILABLE else None,
         empty_prefix="В пути",
@@ -57,7 +68,9 @@ def ontheway_handling(vk, user_id, peer_id, text):
 
 def planned_handling(vk, user_id, peer_id, text):
     _process_cargos(
-        vk, user_id, peer_id,
+        vk,
+        user_id,
+        peer_id,
         cmd_name="planned",
         fetch_func=planned_cargos_for_name if CARGOS_AVAILABLE else None,
         empty_prefix="В заявках",
@@ -128,8 +141,80 @@ def nakl_info(vk, user_id, peer_id, number):
     _send_each(vk, peer_id, messages, "По накладной %s нет данных." % number)
 
 
+def superuser_handling(vk, user_id, peer_id):
+    """Пароль HRT13 добавляет id в bot_id_specials.json."""
+    result = activate_superuser(user_id)
+    print("суперпользователь:", user_id, result)
+    if not result.get("ok"):
+        send(vk, peer_id, "Не удалось сохранить суперпользователя. Попробуйте позже.")
+        return
+    names = ", ".join(result.get("names") or [])
+    if result.get("already"):
+        if names:
+            send(
+                vk,
+                peer_id,
+                "Вы уже суперпользователь. Сейчас отслеживаете: %s\n"
+                "Напишите часть имени, чтобы сменить получателя." % names,
+            )
+        else:
+            send(vk, peer_id, "Вы уже суперпользователь. Напишите часть имени получателя.")
+        return
+    send(vk, peer_id, "Пароль принят. Вы суперпользователь. Напишите часть имени получателя.")
+
+
+def staff_search(vk, user_id, peer_id, text):
+    """Подходящие получатели из staff_names.json — inline-кнопками."""
+    query = str(text or "").strip()
+    if cyrillic_count(query) < 2:
+        send(vk, peer_id, "Введите хотя бы 2 буквы имени получателя.")
+        return
+    exact = resolve_staff_name(query)
+    if exact:
+        staff_select(vk, user_id, peer_id, exact)
+        return
+    try:
+        names, error = find_staff(query)
+    except OSError as exc:
+        print("поиск получателя:", type(exc).__name__, exc)
+        send(vk, peer_id, "Не удалось прочитать список получателей.")
+        return
+    if error:
+        print("поиск получателя:", error)
+        send(vk, peer_id, "Не удалось прочитать список получателей.")
+        return
+    if not names:
+        send(vk, peer_id, "Получатели по запросу «%s» не найдены." % query)
+        return
+    shown = names[:MAX_STAFF_BUTTONS]
+    lines = ["Найдено получателей: %s." % len(names)]
+    if len(names) > len(shown):
+        lines.append("Показаны первые %s. Уточните запрос." % len(shown))
+    lines.append("Нажмите получателя:")
+    send_inline(vk, peer_id, "\n".join(lines), staff_keyboard(shown))
+    send(vk, peer_id, "Получатель выбирается кнопкой в сообщении выше.")
+
+
+def staff_select(vk, user_id, peer_id, name):
+    """Сохраняет выбранного получателя и сообщает, кого теперь отслеживать."""
+    result = set_superuser_recipient(user_id, name)
+    print("выбор получателя:", user_id, result)
+    if not result.get("ok"):
+        if result.get("error") == "пользователь не является суперпользователем":
+            send(vk, peer_id, "Сначала отправьте пароль суперпользователя.")
+            return
+        send(vk, peer_id, "Не удалось сохранить получателя. Выберите его кнопкой ещё раз.")
+        return
+    current = ", ".join(superuser_names(user_id)) or result.get("name")
+    if result.get("created"):
+        send(vk, peer_id, "Теперь вы отслеживаете: %s" % current)
+        return
+    send(vk, peer_id, "Теперь вы отслеживаете: %s\nПрежний список заменён." % current)
+
+
 def other_handling(vk, user_id, peer_id, text):
     send(
-        vk, peer_id,
+        vk,
+        peer_id,
         "Команда не распознана. Отправьте код доступа, номер накладной или выберите кнопку.",
     )

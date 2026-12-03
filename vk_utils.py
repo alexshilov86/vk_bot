@@ -9,7 +9,7 @@ from vk_api.keyboard import VkKeyboard, VkKeyboardColor
 from storage import is_registered
 
 MAX_INLINE_BUTTONS = 10
-# callback — клик не пишет номер в чат, но ВК должен присылать message_event.
+# callback — клик не пишет текст в чат, но ВК должен присылать message_event.
 # text — клик приходит обычным сообщением и работает без этой настройки.
 WAYBILL_BUTTON_MODE = "text"
 
@@ -28,17 +28,13 @@ def bottom_keyboard():
     return keyboard.get_keyboard()
 
 
-def waybill_keyboard(numbers):
-    """Inline-кнопки найденных накладных."""
+def _choice_keyboard(items, cmd, color):
+    """Inline-кнопки. В payload остаётся полное значение, даже если подпись обрезана."""
     buttons = []
-    for number in list(numbers)[:MAX_INLINE_BUTTONS]:
-        label = str(number).replace("\n", " ").strip() or "накладная"
-        if len(label) > 40:
-            label = label[:37] + "..."
-        payload = json.dumps(
-            {"cmd": "nakl", "n": str(number)},
-            ensure_ascii=False,
-        )
+    for item in list(items)[:MAX_INLINE_BUTTONS]:
+        full = str(item).replace("\n", " ").strip() or "выбор"
+        label = full if len(full) <= 40 else full[:37] + "..."
+        payload = json.dumps({"cmd": cmd, "n": full}, ensure_ascii=False)
         if len(payload.encode("utf-8")) > 255:
             continue
         buttons.append(
@@ -49,11 +45,21 @@ def waybill_keyboard(numbers):
                         "label": label,
                         "payload": payload,
                     },
-                    "color": "primary",
+                    "color": color,
                 }
             ]
         )
     return json.dumps({"inline": True, "buttons": buttons}, ensure_ascii=False)
+
+
+def waybill_keyboard(numbers):
+    """Inline-кнопки найденных накладных."""
+    return _choice_keyboard(numbers, "nakl", "primary")
+
+
+def staff_keyboard(names):
+    """Inline-кнопки найденных получателей."""
+    return _choice_keyboard(names, "staff", "positive")
 
 
 def _clip(text):

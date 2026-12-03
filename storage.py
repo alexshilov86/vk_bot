@@ -110,6 +110,46 @@ def is_registered(user_id):
     return _find_user(records, user_id) is not None
 
 
+def set_tracked_names(user_id, names):
+    """Заменяет список отслеживания. Если пользователя нет — добавляет запись."""
+    user_id = _as_user_id(user_id)
+    clean = []
+    for item in names or []:
+        name = str(item).strip()
+        if name and name not in clean:
+            clean.append(name)
+    result = {
+        "ok": False,
+        "created": False,
+        "names": clean,
+        "error": None,
+    }
+    records, error = _load_registered()
+    if error:
+        result["error"] = error
+        return result
+    existing = _find_user(records, user_id)
+    now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    if existing is None:
+        records.append({
+            "vk_user_id": user_id,
+            "names": clean,
+            "registration_date": now,
+        })
+        result["created"] = True
+    else:
+        existing["names"] = clean
+        if not existing.get("registration_date"):
+            existing["registration_date"] = now
+    try:
+        _write_json(REGISTERED_USERS_FILE, records)
+    except OSError as exc:
+        result["error"] = "не удалось записать registered_users.json: %s" % exc
+        return result
+    result["ok"] = True
+    return result
+
+
 def registrate_user(user_id, password):
     """Ищет код в passwords.json и записывает пользователя в registered_users.json."""
     user_id = _as_user_id(user_id)
@@ -124,7 +164,6 @@ def registrate_user(user_id, password):
         "names_updated": False,
         "error": None,
     }
-
     passwords, error = _read_json(PASSWORDS_FILE, None)
     if error or passwords is None:
         result["status"] = "ошибка"
@@ -136,29 +175,24 @@ def registrate_user(user_id, password):
         result["status"] = "ошибка"
         result["error"] = "passwords.json должен быть списком"
         return result
-
     entry = None
     for item in passwords:
         if isinstance(item, dict) and str(item.get("password", "")).strip() == password:
             entry = item
             break
-
     records, error = _load_registered()
     if error:
         result["status"] = "ошибка"
         result["error"] = error
         return result
-
     existing = _find_user(records, user_id)
     if existing is not None:
         result["already_registered"] = True
         result["registered"] = True
         result["names"] = list(existing.get("names") or [])
         result["registration_date"] = existing.get("registration_date") or None
-
     if entry is None:
         return result
-
     names = _names_from_entry(entry)
     now = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     if existing is None:
@@ -175,7 +209,6 @@ def registrate_user(user_id, password):
         if not existing.get("registration_date"):
             existing["registration_date"] = now
         result["registration_date"] = existing.get("registration_date") or now
-
     try:
         _write_json(REGISTERED_USERS_FILE, records)
     except OSError as exc:
@@ -183,7 +216,6 @@ def registrate_user(user_id, password):
         result["error"] = "не удалось записать registered_users.json: %s" % exc
         result["registered"] = existing is not None
         return result
-
     result["status"] = "пароль найден"
     result["names"] = names
     result["registered"] = True

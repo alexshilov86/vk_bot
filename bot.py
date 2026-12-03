@@ -14,7 +14,11 @@ from handlers import (
     other_handling,
     planned_handling,
     registration_handling,
+    staff_search,
+    staff_select,
+    superuser_handling,
 )
+from specials import has_cyrillic, is_superuser, is_superuser_password
 from storage import registrate_user, registration_reply
 from vk_utils import send, set_waybill_button_mode
 
@@ -110,10 +114,16 @@ def handle_message(vk, user_id, peer_id, message):
     if payload.get("cmd") == "nakl":
         nakl_info(vk, user_id, peer_id, payload.get("n"))
         return
+    if payload.get("cmd") == "staff":
+        staff_select(vk, user_id, peer_id, payload.get("n"))
+        return
     if len(text) == 5 and text.startswith("w"):
         result = registrate_user(user_id, text)
         print("регистрация:", result)
         send(vk, peer_id, registration_reply(result))
+        return
+    if is_superuser_password(text):
+        superuser_handling(vk, user_id, peer_id)
         return
     command = command_name(text)
     if command:
@@ -124,6 +134,9 @@ def handle_message(vk, user_id, peer_id, message):
             send(vk, peer_id, "Введите не меньше 4 цифр номера накладной.")
             return
         nakl_search(vk, user_id, peer_id, text)
+        return
+    if has_cyrillic(text) and is_superuser(user_id):
+        staff_search(vk, user_id, peer_id, text)
         return
     other_handling(vk, user_id, peer_id, text)
 
@@ -146,17 +159,26 @@ def handle_callback(vk, event):
                 {"type": "show_snackbar", "text": "Открываю накладную"},
                 ensure_ascii=False,
             )
+        elif payload.get("cmd") == "staff":
+            answer["event_data"] = json.dumps(
+                {"type": "show_snackbar", "text": "Сохраняю получателя"},
+                ensure_ascii=False,
+            )
         vk.messages.sendMessageEventAnswer(**answer)
     except Exception as exc:
         print("ответ на кнопку:", type(exc).__name__, exc)
     try:
         if payload.get("cmd") == "nakl":
             nakl_info(vk, user_id, peer_id, payload.get("n"))
+        elif payload.get("cmd") == "staff":
+            staff_select(vk, user_id, peer_id, payload.get("n"))
         elif peer_id:
             send(vk, peer_id, "Кнопка нажата, но команда не распознана.")
     except Exception as exc:
         print("ошибка кнопки:", type(exc).__name__, exc)
-        if peer_id:
+        if peer_id and payload.get("cmd") == "staff":
+            send(vk, peer_id, "Не удалось сохранить получателя.")
+        elif peer_id:
             send(vk, peer_id, "Не удалось открыть накладную.")
 
 
