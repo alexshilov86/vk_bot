@@ -3,6 +3,7 @@
 
 import vk_api
 from vk_api.bot_longpoll import VkBotEventType, VkBotLongPoll
+from update_base_to_cache import upload_bases
 
 from handlers import (
     nakl_info,
@@ -19,7 +20,7 @@ COMMANDS = {
     "planned": planned_handling,
     "registration": registration_handling,
 }
-
+reault = upload_bases()
 
 def command_name(text):
     value = str(text or "").strip()
