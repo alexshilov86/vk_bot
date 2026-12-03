@@ -64,8 +64,7 @@ def upload_bases() -> dict:
     base_info = None
     if not need_update():
         return {
-                    **update,
-                    "need_update": "No",
+                                        "need_update": "No",
                 }
     try:
         with open(INFO_FILE, "r", encoding="utf-8") as file:

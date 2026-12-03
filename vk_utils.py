@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """Клавиатура и отправка сообщений ВКонтакте."""
 
+import json
 import random
+
 from vk_api.keyboard import VkKeyboard, VkKeyboardColor
+
 from storage import is_registered
+
+MAX_INLINE_BUTTONS = 10
 
 
 def bottom_keyboard():
@@ -15,15 +20,52 @@ def bottom_keyboard():
     return keyboard.get_keyboard()
 
 
-def send(vk, peer_id, text):
-    """Отправляет ответ с нижней клавиатурой и обрезает текст по лимиту ВК."""
+def waybill_keyboard(numbers):
+    """Inline-кнопки: нажатие не пишет номер в чат, а приходит событием message_event."""
+    buttons = []
+    for number in list(numbers)[:MAX_INLINE_BUTTONS]:
+        label = str(number).replace("\n", " ").strip() or "накладная"
+        if len(label) > 40:
+            label = label[:37] + "..."
+        payload = json.dumps({"cmd": "nakl", "n": str(number)}, ensure_ascii=False)
+        if len(payload.encode("utf-8")) > 255:
+            continue
+        buttons.append([
+            {
+                "action": {
+                    "type": "callback",
+                    "label": label,
+                    "payload": payload,
+                },
+                "color": "primary",
+            }
+        ])
+    return json.dumps({"inline": True, "buttons": buttons}, ensure_ascii=False)
+
+
+def _clip(text):
     message = str(text or "").strip() or "Пустой ответ."
     if len(message) > 4000:
         message = message[:3990] + "\n…"
+    return message
+
+
+def send(vk, peer_id, text):
+    """Отправляет ответ с нижней клавиатурой и обрезает текст по лимиту ВК."""
     vk.messages.send(
         peer_id=peer_id,
-        message=message,
+        message=_clip(text),
         keyboard=bottom_keyboard(),
+        random_id=random.randint(1, 2 ** 31 - 1),
+    )
+
+
+def send_inline(vk, peer_id, text, keyboard):
+    """Сообщение с inline-кнопками. Нижнюю клавиатуру это сообщение не ставит."""
+    vk.messages.send(
+        peer_id=peer_id,
+        message=_clip(text),
+        keyboard=keyboard,
         random_id=random.randint(1, 2 ** 31 - 1),
     )
 
