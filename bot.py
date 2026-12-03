@@ -16,7 +16,7 @@ from handlers import (
     registration_handling,
 )
 from storage import registrate_user, registration_reply
-from vk_utils import send
+from vk_utils import send, set_waybill_button_mode
 
 COMMANDS = {
     "ontheway": ontheway_handling,
@@ -50,9 +50,66 @@ def _payload(value):
     return value if isinstance(value, dict) else {}
 
 
-def handle_message(vk, user_id, peer_id, text):
-    text = str(text or "").strip()
-    print("входящее:", repr(text), "от", user_id)
+def _version_at_least(value, major=5, minor=103):
+    parts = []
+    for item in str(value or "").split("."):
+        digits = "".join(char for char in item if char.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    while len(parts) < 2:
+        parts.append(0)
+    return (parts[0], parts[1]) >= (major, minor)
+
+
+def _callbacks_ready(settings):
+    events = (settings or {}).get("events") or {}
+    return bool(events.get("message_event")) and _version_at_least(
+        settings.get("api_version")
+    )
+
+
+def ensure_callback_events(vk, group_id):
+    """Включает событие нажатия callback-кнопки. Иначе клик до бота не доходит."""
+    try:
+        current = vk.groups.getLongPollSettings(group_id=group_id)
+    except Exception as exc:
+        print("Long Poll прочитать не удалось:", type(exc).__name__, exc)
+        current = {}
+    events = current.get("events") or {}
+    print(
+        "Long Poll сейчас: message_event=%s, версия=%s"
+        % (events.get("message_event"), current.get("api_version") or "не указана")
+    )
+    if _callbacks_ready(current):
+        return True
+    try:
+        vk.groups.setLongPollSettings(
+            group_id=group_id,
+            enabled=1,
+            api_version="5.199",
+            message_new=1,
+            message_allow=1,
+            message_event=1,
+        )
+        current = vk.groups.getLongPollSettings(group_id=group_id)
+    except Exception as exc:
+        print("message_event включить не удалось:", type(exc).__name__, exc)
+        return False
+    return _callbacks_ready(current)
+
+
+def handle_message(vk, user_id, peer_id, message):
+    if isinstance(message, dict):
+        text = str(message.get("text") or "").strip()
+        payload = _payload(message.get("payload"))
+    else:
+        text = str(message or "").strip()
+        payload = {}
+    print("входящее:", repr(text), "payload:", payload, "от", user_id)
+    if payload.get("cmd") == "nakl":
+        nakl_info(vk, user_id, peer_id, payload.get("n"))
+        return
     if len(text) == 5 and text.startswith("w"):
         result = registrate_user(user_id, text)
         print("регистрация:", result)
@@ -77,17 +134,30 @@ def handle_callback(vk, event):
     peer_id = _field(obj, "peer_id")
     event_id = _field(obj, "event_id")
     payload = _payload(_field(obj, "payload"))
-    print("кнопка:", payload, "от", user_id)
+    print("кнопка:", payload, "от", user_id, "raw:", getattr(event, "raw", None))
     try:
-        vk.messages.sendMessageEventAnswer(
-            event_id=event_id,
-            user_id=user_id,
-            peer_id=peer_id,
-        )
+        answer = {
+            "event_id": event_id,
+            "user_id": user_id,
+            "peer_id": peer_id,
+        }
+        if payload.get("cmd") == "nakl":
+            answer["event_data"] = json.dumps(
+                {"type": "show_snackbar", "text": "Открываю накладную"},
+                ensure_ascii=False,
+            )
+        vk.messages.sendMessageEventAnswer(**answer)
     except Exception as exc:
         print("ответ на кнопку:", type(exc).__name__, exc)
-    if payload.get("cmd") == "nakl":
-        nakl_info(vk, user_id, peer_id, payload.get("n"))
+    try:
+        if payload.get("cmd") == "nakl":
+            nakl_info(vk, user_id, peer_id, payload.get("n"))
+        elif peer_id:
+            send(vk, peer_id, "Кнопка нажата, но команда не распознана.")
+    except Exception as exc:
+        print("ошибка кнопки:", type(exc).__name__, exc)
+        if peer_id:
+            send(vk, peer_id, "Не удалось открыть накладную.")
 
 
 def main():
@@ -98,6 +168,16 @@ def main():
         return
     session = vk_api.VkApi(token=config.vk_token)
     vk = session.get_api()
+    if ensure_callback_events(vk, config.vk_group_id):
+        set_waybill_button_mode("callback")
+        print("Кнопки накладных: callback. Нажатие не пишет номер в чат.")
+    else:
+        set_waybill_button_mode("text")
+        print("Кнопки накладных: обычные. Нажатие пришлёт номер сообщением.")
+        print(
+            "Чтобы клик не писал номер в чат: Управление → Настройки → "
+            "Работа с API → Long Poll API → версия 5.199 и событие message_event."
+        )
     longpoll = VkBotLongPoll(session, config.vk_group_id)
     print("Бот запущен. Остановите старую копию, если она ещё работает.")
     for event in longpoll.listen():
@@ -111,11 +191,13 @@ def main():
             if event.type != VkBotEventType.MESSAGE_NEW:
                 continue
             message = event.object.message
+            if not isinstance(message, dict):
+                message = {}
             handle_message(
                 vk,
                 message.get("from_id"),
                 message.get("peer_id"),
-                message.get("text"),
+                message,
             )
         except Exception as exc:
             print("ошибка обработки:", type(exc).__name__, exc)

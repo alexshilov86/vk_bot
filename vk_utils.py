@@ -9,6 +9,14 @@ from vk_api.keyboard import VkKeyboard, VkKeyboardColor
 from storage import is_registered
 
 MAX_INLINE_BUTTONS = 10
+# callback — клик не пишет номер в чат, но ВК должен присылать message_event.
+# text — клик приходит обычным сообщением и работает без этой настройки.
+WAYBILL_BUTTON_MODE = "text"
+
+
+def set_waybill_button_mode(mode):
+    global WAYBILL_BUTTON_MODE
+    WAYBILL_BUTTON_MODE = "callback" if mode == "callback" else "text"
 
 
 def bottom_keyboard():
@@ -21,25 +29,30 @@ def bottom_keyboard():
 
 
 def waybill_keyboard(numbers):
-    """Inline-кнопки: нажатие не пишет номер в чат, а приходит событием message_event."""
+    """Inline-кнопки найденных накладных."""
     buttons = []
     for number in list(numbers)[:MAX_INLINE_BUTTONS]:
         label = str(number).replace("\n", " ").strip() or "накладная"
         if len(label) > 40:
             label = label[:37] + "..."
-        payload = json.dumps({"cmd": "nakl", "n": str(number)}, ensure_ascii=False)
+        payload = json.dumps(
+            {"cmd": "nakl", "n": str(number)},
+            ensure_ascii=False,
+        )
         if len(payload.encode("utf-8")) > 255:
             continue
-        buttons.append([
-            {
-                "action": {
-                    "type": "callback",
-                    "label": label,
-                    "payload": payload,
-                },
-                "color": "primary",
-            }
-        ])
+        buttons.append(
+            [
+                {
+                    "action": {
+                        "type": WAYBILL_BUTTON_MODE,
+                        "label": label,
+                        "payload": payload,
+                    },
+                    "color": "primary",
+                }
+            ]
+        )
     return json.dumps({"inline": True, "buttons": buttons}, ensure_ascii=False)
 
 
