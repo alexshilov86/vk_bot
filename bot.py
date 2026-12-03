@@ -2,6 +2,8 @@
 """Точка входа и маршрутизация сообщений бота ВК."""
 
 import json
+import time
+import traceback
 
 import vk_api
 from vk_api.bot_longpoll import VkBotEventType, VkBotLongPoll
@@ -28,7 +30,11 @@ COMMANDS = {
     "registration": registration_handling,
 }
 
-reault = upload_bases()
+try:
+    reault = upload_bases()
+except Exception as exc:
+    print("базы при старте не обновились:", type(exc).__name__, exc)
+    reault = None
 
 
 def command_name(text):
@@ -225,5 +231,26 @@ def main():
             print("ошибка обработки:", type(exc).__name__, exc)
 
 
+def run():
+    delay = 5
+    max_delay = 60
+    while True:
+        started = time.monotonic()
+        try:
+            main()
+            return
+        except KeyboardInterrupt:
+            print("Остановка")
+            return
+        except Exception as exc:
+            if time.monotonic() - started > 60:
+                delay = 5
+            print("бот остановился:", type(exc).__name__, exc)
+            traceback.print_exc()
+            print("перезапуск через", delay, "с")
+            time.sleep(delay)
+            delay = min(delay * 2, max_delay)
+
+
 if __name__ == "__main__":
-    main()
+    run()

@@ -121,7 +121,7 @@ def _project_blocks(materials):
             suffix = f" — {count}" if count else ""
             lines.append(f"• {article}{suffix}")
         if len(lines) > 1:
-            blocks.append("\n".join(lines))
+            blocks.append("\n\n".join(lines))
     return blocks
 
 
@@ -169,7 +169,7 @@ def cargos_to_message(cargos, by_projects=False):
         if by_projects:
             material_text = "\n\n".join(_project_blocks(materials))
         else:
-            material_text = "\n".join(_flat_items(materials))
+            material_text = "\n\n".join(_flat_items(materials))
         if material_text:
             if lines:
                 lines.append("")
