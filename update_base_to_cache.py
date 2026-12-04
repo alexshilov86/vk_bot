@@ -62,10 +62,7 @@ def upload_bases() -> dict:
     started_at = datetime.now()
     previous_update_time = None
     base_info = None
-    if not need_update():
-        return {
-                                        "need_update": "No",
-                }
+
     try:
         with open(INFO_FILE, "r", encoding="utf-8") as file:
             base_info = json.load(file)
