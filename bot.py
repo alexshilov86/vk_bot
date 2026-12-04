@@ -4,6 +4,7 @@
 import json
 import time
 import traceback
+from datetime import datetime
 
 import vk_api
 from vk_api.bot_longpoll import VkBotEventType, VkBotLongPoll
@@ -23,6 +24,60 @@ from handlers import (
 from specials import has_cyrillic, is_superuser, is_superuser_password
 from storage import registrate_user, registration_reply
 from vk_utils import send, set_waybill_button_mode
+
+LOG_FILE = "log_bot"
+_USER_NAMES = {}
+
+
+def _request_text(text, payload):
+    payload = payload or {}
+    if payload.get("cmd"):
+        number = payload.get("n")
+        if number:
+            return "кнопка %s: %s" % (payload.get("cmd"), number)
+        return "кнопка %s" % payload.get("cmd")
+    return text or ""
+
+
+def _user_name(vk, user_id):
+    if user_id in _USER_NAMES:
+        return _USER_NAMES[user_id]
+    name = ""
+    try:
+        people = vk.users.get(user_ids=user_id)
+        if people:
+            person = people[0]
+            name = " ".join(
+                part
+                for part in (person.get("first_name"), person.get("last_name"))
+                if part
+            ).strip()
+    except Exception as exc:
+        print("имя пользователя:", type(exc).__name__, exc)
+    if name:
+        _USER_NAMES[user_id] = name
+    return name or "-"
+
+
+def _one_line(value):
+    return str(value or "").replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
+
+
+def log_request(vk, user_id, text):
+    """Одна строка: время, имя, id, текст запроса. Ошибка записи бота не останавливает."""
+    try:
+        moment = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = "%s\t%s\t%s\t%s\n" % (
+            moment,
+            _one_line(_user_name(vk, user_id)),
+            user_id,
+            _one_line(text),
+        )
+        with open(LOG_FILE, "a", encoding="utf-8") as handle:
+            handle.write(line)
+    except Exception as exc:
+        print("лог:", type(exc).__name__, exc)
+
 
 COMMANDS = {
     "ontheway": ontheway_handling,
@@ -117,6 +172,7 @@ def handle_message(vk, user_id, peer_id, message):
         text = str(message or "").strip()
         payload = {}
     print("входящее:", repr(text), "payload:", payload, "от", user_id)
+    log_request(vk, user_id, _request_text(text, payload))
     if payload.get("cmd") == "nakl":
         nakl_info(vk, user_id, peer_id, payload.get("n"))
         return
@@ -154,6 +210,7 @@ def handle_callback(vk, event):
     event_id = _field(obj, "event_id")
     payload = _payload(_field(obj, "payload"))
     print("кнопка:", payload, "от", user_id, "raw:", getattr(event, "raw", None))
+    log_request(vk, user_id, _request_text("", payload))
     try:
         answer = {
             "event_id": event_id,

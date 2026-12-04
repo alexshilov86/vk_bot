@@ -28,6 +28,23 @@ except ImportError:
     NAKL_AVAILABLE = False
 
 
+
+def refresh_cache_if_needed():
+    """Перед чтением кэша скачивает таблицы, если need_update() это разрешает."""
+    try:
+        from update_base_to_cache import need_update, upload_bases
+    except ImportError as exc:
+        print("обновление базы недоступно:", exc)
+        return
+    try:
+        if not need_update():
+            return
+        print("кэш устарел, обновляю базу")
+        upload_bases()
+    except Exception as exc:
+        print("обновление базы:", type(exc).__name__, exc)
+
+
 def _send_each(vk, peer_id, parts, empty_text):
     if not parts:
         send(vk, peer_id, empty_text)
@@ -39,6 +56,7 @@ def _send_each(vk, peer_id, parts, empty_text):
 def _process_cargos(vk, user_id, peer_id, cmd_name, fetch_func, empty_prefix, empty_total):
     if not require_registration(vk, user_id, peer_id):
         return
+    refresh_cache_if_needed()
     names = user_names(user_id)
     if not CARGOS_AVAILABLE:
         send(vk, peer_id, "Команда %s принята. Отслеживание: %s" % (cmd_name, ", ".join(names)))
@@ -90,6 +108,7 @@ def nakl_search(vk, user_id, peer_id, digits):
     """Ищет накладные по окончанию номера и показывает их inline-кнопками."""
     if not require_registration(vk, user_id, peer_id):
         return
+    refresh_cache_if_needed()
     if not NAKL_AVAILABLE:
         send(vk, peer_id, "Поиск накладных недоступен: нет файла nakl_cargos.py.")
         return
@@ -118,6 +137,7 @@ def nakl_info(vk, user_id, peer_id, number):
     """Строки выбранной накладной склеивает и отправляет отдельным сообщением."""
     if not require_registration(vk, user_id, peer_id):
         return
+    refresh_cache_if_needed()
     number = str(number or "").strip()
     if not number or not NAKL_AVAILABLE:
         send(vk, peer_id, "Накладная не выбрана.")

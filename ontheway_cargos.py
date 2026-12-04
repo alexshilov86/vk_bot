@@ -1,3 +1,4 @@
+import calendar
 import json
 import re
 import sys
@@ -323,10 +324,67 @@ def _latest_date(values):
     return serial_to_date(chosen)
 
 
+
+def _subtract_months(moment, months):
+    """Календарные месяцы назад. 31 марта минус 1 месяц — последний день февраля."""
+    month = moment.month - months
+    year = moment.year
+    while month <= 0:
+        month += 12
+        year -= 1
+    last_day = calendar.monthrange(year, month)[1]
+    return moment.replace(year=year, month=month, day=min(moment.day, last_day))
+
+
+def _as_datetime(value):
+    """Дата отгрузки: серийное число таблицы или текст ДД.ММ.ГГГГ."""
+    if isinstance(value, datetime):
+        return value
+    if value is None or value == "":
+        return None
+    number = value
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        for fmt in (
+            "%d.%m.%Y",
+            "%d.%m.%Y %H:%M",
+            "%d.%m.%Y %H:%M:%S",
+            "%Y-%m-%d",
+            "%Y-%m-%d %H:%M:%S",
+        ):
+            try:
+                return datetime.strptime(raw, fmt)
+            except ValueError:
+                pass
+        try:
+            number = float(raw.replace(",", "."))
+        except ValueError:
+            return None
+    if isinstance(number, (int, float)) and not isinstance(number, bool):
+        if 18000 <= float(number) <= 73050:
+            return datetime(1899, 12, 30) + timedelta(days=float(number))
+    return None
+
+
+def _older_than_months(value, months, now=None):
+    """True, если дата раньше, чем сейчас минус months календарных месяцев."""
+    parsed = _as_datetime(value)
+    if parsed is None:
+        return False
+    moment = now or datetime.now()
+    cutoff = _subtract_months(moment, months)
+    return parsed.date() < cutoff.date()
+
+
 def ontheway_cargos_for_name(name, cache_file=CACHE_FILE):
     """Недоставленные отправления получателя name из локальной копии таблицы.
 
-    Строки со статусом «доставлен» пропускаются. Одно отправление — строки
+    Строки со статусом «доставлен» пропускаются. Также пропускаются
+    отправления, у которых фактическая дата отгрузки старше двух
+    календарных месяцев. Строка без распознанной даты остаётся.
+    Одно отправление — строки
     с одинаковыми городом отправления, городом назначения, адресом
     грузополучателя, получателем, фактической датой отгрузки и перевозчиком.
     """
@@ -354,6 +412,8 @@ def ontheway_cargos_for_name(name, cache_file=CACHE_FILE):
         if query not in _norm(recipient):
             continue
         if _norm(_cell(row, columns["status"])) == "доставлен":
+            continue
+        if _older_than_months(_cell(row, columns["ship_date"]), 2):
             continue
 
         from_city = _cell(row, columns["from_city"])

@@ -1,5 +1,5 @@
 {
-    "last_update_time": "2026-12-04 09:21:55",
+    "last_update_time": "2026-12-04 10:29:04",
     "work_time_from": "9:00:00",
     "work_time_to": "19:00:00",
     "holidays": [
@@ -19,8 +19,8 @@
     "last_status": "ok",
     "last_error": "",
     "last_warning": "",
-    "last_attempt_time": "2026-12-04 09:21:55",
-    "last_duration_seconds": 7.03,
+    "last_attempt_time": "2026-12-04 10:29:04",
+    "last_duration_seconds": 4.49,
     "last_ontheway_rows": 7651,
     "last_planned_rows": 81
 }
