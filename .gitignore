@@ -6,3 +6,9 @@ __pycache__/
 .idea/
 .vscode/
 cached_data.json
+base_update_info.json
+bot_id_specials.json
+log_bot
+passwords.json
+registered_users.json
+staff_names.json
